@@ -288,3 +288,33 @@ test('403 in one parallel report read prevents a late summary from restoring den
   controller.setContext({ ...props, theme: 'dark' }); assert.equal(controller.state.summary, null); assert.equal(controller.state.denied.has('store-daily-report:read'), true)
   controller.dispose()
 })
+
+
+test('business hours persist through edit, theme updates, length validation and explicit clearing', async () => {
+  const hours = '周一至周五 09:00–18:00\n周末休息', bodies: any[] = []
+  let server = { ...store, businessHours: hours }
+  const controller = fixture((_url, init) => {
+    if (init.method === 'PATCH') {
+      const body = JSON.parse(String(init.body)); bodies.push(body)
+      server = { ...server, ...body, version: server.version + 1 }
+    }
+    return response(server)
+  })
+  try {
+    const props = withRoute('/stores/' + storeId)
+    controller.setContext(props); await tick()
+    const form = controller.form('store-edit')!
+    assert.equal(form.fields.businessHours, hours)
+    controller.patch(form.id, 'businessHours', '每日 18:00–次日 02:00')
+    controller.setContext({ ...props, theme: 'dark' })
+    assert.equal(controller.form('store-edit')!.id, form.id)
+    await controller.submit(form.id)
+    assert.equal(bodies[0].businessHours, '每日 18:00–次日 02:00')
+    controller.patch(form.id, 'businessHours', '人'.repeat(201))
+    await controller.submit(form.id); assert.equal(bodies.length, 1)
+    assert.match(form.error!, /营业时间/)
+    controller.patch(form.id, 'businessHours', '')
+    await controller.submit(form.id)
+    assert.equal(bodies[1].businessHours, '')
+  } finally { controller.dispose() }
+})

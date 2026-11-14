@@ -72,18 +72,18 @@ CORS 精确匹配必填 `STORES_ALLOWED_ORIGINS`。不支持空配置、`null`�
 `POST /stores` 示例：
 
 ```json
-{"organizationId":"019a174e-0000-7000-8000-000000000001","businessStatus":"OPEN","businessContact":"营业电话或说明","managerUserId":null}
+{"organizationId":"019a174e-0000-7000-8000-000000000001","businessStatus":"OPEN","businessContact":"营业电话或说明","businessHours":"周一至周五 09:00–18:00，周末休息","managerUserId":null}
 ```
 
-organizationId、businessStatus、businessContact 必填。目标必须是当前允许的有效 STORE。businessStatus 仅 OPEN/CLOSED，businessContact 可为空且最多 200 字符。managerUserId 可省略、为 null 或当前有效直接成员 UUID；它是营业联系人，不代表平台组织负责人，也不改变业务 owner。
+organizationId、businessStatus、businessContact 必填。目标必须是当前允许的有效 STORE。businessStatus 仅 OPEN/CLOSED，businessContact 可为空且最多 200 字符。businessHours 为营业时间说明（最多 200 字符，支持多行、跨日及节假日说明），创建时可省略并默认为空；更新时省略表示保留，空字符串表示清空，null 不合法。managerUserId 可省略、为 null 或当前有效直接成员 UUID；它是营业联系人，不代表平台组织负责人，也不改变业务 owner。
 
 同一 `(tenantId, organizationId)` 只允许一份营业档案，重复返回 `409 STORE_ALREADY_EXISTS`。owner 为资料初始化人，初始 version 为 1。
 
-`PATCH /stores/{id}` 必须含 version，并至少含 businessStatus、businessContact、managerUserId 一项。省略 manager 表示保留，null 表示显式清空。不能提交 name、code、address、parentId、organizationId、tenantId、ownerUserId 或 managerDisplayName。
+`PATCH /stores/{id}` 必须含 version，并至少含 businessStatus、businessContact、businessHours、managerUserId 一项。省略 manager 表示保留，null 表示显式清空。不能提交 name、code、address、parentId、organizationId、tenantId、ownerUserId 或 managerDisplayName。
 
-每次保存都会复核最终非空营业联系人，即使只改营业状态、未修改联系人。联系人已离职或当前 SELF 范围无法证明子 STORE 联系人时，返回 `404 MEMBER_NOT_FOUND`；用户可显式清空联系人再保存，或切到获授权组织上下文。服务不会自动清空字段，也不会将此情况误判为整个 store:update 撤权。
+每次保存都会复核最终非空营业联系人，即使只改营业状态或营业时间、未修改联系人。联系人已离职或当前 SELF 范围无法证明子 STORE 联系人时，返回 `404 MEMBER_NOT_FOUND`；用户可显式清空联系人再保存，或切到获授权组织上下文。服务不会自动清空字段，也不会将此情况误判为整个 store:update 撤权。
 
-营业记录返回 id、tenantId、organizationId、ownerUserId、businessStatus、businessContact、managerUserId、managerDisplayName、version、createdAt、updatedAt。另有 `organization` 完整实时平台投影，兼容字段 `name` 始终取 `organization.name`。数据库旧 name 仅保留历史，不作为显示和搜索权威源。平台组织联系人与营业联系人是不同字段。
+营业记录返回 id、tenantId、organizationId、ownerUserId、businessStatus、businessContact、businessHours、managerUserId、managerDisplayName、version、createdAt、updatedAt。另有 `organization` 完整实时平台投影，兼容字段 `name` 始终取 `organization.name`。数据库旧 name 仅保留历史，不作为显示和搜索权威源。平台组织联系人与营业联系人是不同字段。
 
 ## 平台门店成员
 

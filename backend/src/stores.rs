@@ -12,7 +12,7 @@ use crate::{
 };
 
 const COLUMNS: &str = "id,tenant_id,organization_id,owner_user_id,name,business_status,\
-    business_contact,manager_user_id,manager_display_name,version,\
+    business_contact,business_hours,manager_user_id,manager_display_name,version,\
     pg_catalog.to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS created_iso,\
     pg_catalog.to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS updated_iso";
 
@@ -21,6 +21,7 @@ struct Create {
     organization: Uuid,
     status: String,
     contact: String,
+    hours: String,
     manager: Option<Uuid>,
 }
 
@@ -29,6 +30,7 @@ struct Patch {
     version: i32,
     status: Option<String>,
     contact: Option<String>,
+    hours: Option<String>,
     manager: Option<Option<Uuid>>,
 }
 
@@ -49,6 +51,7 @@ struct Current {
     version: i32,
     status: String,
     contact: String,
+    hours: String,
 }
 
 fn object(body: Value, allowed: &[&str]) -> Result<Map<String, Value>, ApiError> {
@@ -93,6 +96,7 @@ fn parse_create(body: Value) -> Result<Create, ApiError> {
             "organizationId",
             "businessStatus",
             "businessContact",
+            "businessHours",
             "managerUserId",
         ],
     )?;
@@ -115,6 +119,11 @@ fn parse_create(body: Value) -> Result<Create, ApiError> {
             false,
             false,
         )?,
+        hours: fields
+            .get("businessHours")
+            .map(|value| text(value, false, false))
+            .transpose()?
+            .unwrap_or_default(),
         manager: fields
             .get("managerUserId")
             .map(manager)
@@ -130,6 +139,7 @@ fn parse_update(body: Value) -> Result<Patch, ApiError> {
             "version",
             "businessStatus",
             "businessContact",
+            "businessHours",
             "managerUserId",
         ],
     )?;
@@ -141,6 +151,10 @@ fn parse_update(body: Value) -> Result<Patch, ApiError> {
         status: fields.get("businessStatus").map(status).transpose()?,
         contact: fields
             .get("businessContact")
+            .map(|value| text(value, false, false))
+            .transpose()?,
+        hours: fields
+            .get("businessHours")
             .map(|value| text(value, false, false))
             .transpose()?,
         manager: fields.get("managerUserId").map(manager).transpose()?,
@@ -301,6 +315,7 @@ fn record(call: &Call<'_>, row: PgRow) -> Result<Value, ApiError> {
         "organization":organization,
         "businessStatus":row.try_get::<String,_>("business_status").map_err(database_error)?,
         "businessContact":row.try_get::<String,_>("business_contact").map_err(database_error)?,
+        "businessHours":row.try_get::<String,_>("business_hours").map_err(database_error)?,
         "managerUserId":row.try_get::<Option<Uuid>,_>("manager_user_id").map_err(database_error)?.map(|user|user.to_string()),
         "managerDisplayName":row.try_get::<Option<String>,_>("manager_display_name").map_err(database_error)?,
         "version":row.try_get::<i32,_>("version").map_err(database_error)?,
@@ -317,6 +332,7 @@ fn current(row: PgRow) -> Result<Current, ApiError> {
         version: row.try_get("version").map_err(database_error)?,
         status: row.try_get("business_status").map_err(database_error)?,
         contact: row.try_get("business_contact").map_err(database_error)?,
+        hours: row.try_get("business_hours").map_err(database_error)?,
     })
 }
 
@@ -455,7 +471,7 @@ pub(crate) async fn create(call: &Call<'_>, body: Value) -> Result<Value, ApiErr
     assert_fresh()?;
     let id = crate::domain::new_id();
     let mut insert = QueryBuilder::<Postgres>::new(
-        "INSERT INTO public.stores (id,tenant_id,organization_id,owner_user_id,name,business_status,business_contact,manager_user_id,manager_display_name,version) SELECT ",
+        "INSERT INTO public.stores (id,tenant_id,organization_id,owner_user_id,name,business_status,business_contact,business_hours,manager_user_id,manager_display_name,version) SELECT ",
     );
     insert
         .push_bind(id)
@@ -465,6 +481,8 @@ pub(crate) async fn create(call: &Call<'_>, body: Value) -> Result<Value, ApiErr
         .push_bind(&body.status)
         .push(",")
         .push_bind(&body.contact)
+        .push(",")
+        .push_bind(&body.hours)
         .push(",")
         .push_bind(body.manager)
         .push(",")
@@ -557,6 +575,8 @@ pub(crate) async fn update(call: &Call<'_>, raw_id: &str, body: Value) -> Result
         .push_bind(body.status.as_deref().unwrap_or(&locked.status))
         .push(",business_contact=")
         .push_bind(body.contact.as_deref().unwrap_or(&locked.contact))
+        .push(",business_hours=")
+        .push_bind(body.hours.as_deref().unwrap_or(&locked.hours))
         .push(",manager_user_id=")
         .push_bind(desired_manager)
         .push(",manager_display_name=")
@@ -604,6 +624,41 @@ mod tests {
     const USER: &str = "8c35987c-d35a-73fd-9d0b-54ba6bf09801";
 
     #[test]
+    fn business_hours_accepts_text_and_distinguishes_preserve_from_clear() {
+        let hours = "周一至周五 09:00–18:00\n周末休息；每日 18:00–次日 02:00";
+        let created = parse_create(json!({"organizationId":USER,"businessStatus":"CLOSED","businessContact":"","businessHours":hours})).unwrap();
+        assert_eq!(created.hours, hours);
+        assert_eq!(created.status, "CLOSED");
+        assert!(parse_create(
+            json!({"organizationId":USER,"businessStatus":"OPEN","businessContact":""})
+        )
+        .unwrap()
+        .hours
+        .is_empty());
+        assert!(parse_update(json!({"version":1,"businessContact":"new"}))
+            .unwrap()
+            .hours
+            .is_none());
+        assert_eq!(
+            parse_update(json!({"version":1,"businessHours":""}))
+                .unwrap()
+                .hours
+                .as_deref(),
+            Some("")
+        );
+        assert!(parse_update(json!({"version":1,"businessHours":"人".repeat(200)})).is_ok());
+        for invalid in [
+            Value::Null,
+            json!(42),
+            json!("人".repeat(201)),
+            json!("a\0b"),
+        ] {
+            assert!(parse_update(json!({"version":1,"businessHours":invalid})).is_err());
+            assert!(parse_create(json!({"organizationId":USER,"businessStatus":"OPEN","businessContact":"","businessHours":invalid})).is_err());
+        }
+    }
+
+    #[test]
     fn locked_store_must_retain_the_exact_preflight_identity_for_its_member_witness() {
         let org = Uuid::from_u128(0x01900000000070008000000000000000 + 1);
         let owner = Uuid::from_u128(0x01900000000070008000000000000000 + 2);
@@ -615,6 +670,7 @@ mod tests {
             version,
             status: "OPEN".to_owned(),
             contact: String::new(),
+            hours: String::new(),
         };
         let before = current(org, owner, manager, 5);
         assert!(validate_locked(&before, &current(org, owner, manager, 5), 5).is_ok());

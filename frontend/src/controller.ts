@@ -115,8 +115,8 @@ export class StoresController {
     const today = shanghaiToday(this.now())
     switch (this.state.route.kind) {
       case 'stores': this.addForm('store-query', { q: '', businessStatus: '', page: '1' }); break
-      case 'store-create': this.addForm('store-create', { organizationId: '', businessStatus: 'OPEN', businessContact: '', managerUserId: '' }); break
-      case 'store-detail': this.addForm('store-edit', { businessStatus: 'OPEN', businessContact: '', managerUserId: '' }, null, renewed); break
+      case 'store-create': this.addForm('store-create', { organizationId: '', businessStatus: 'OPEN', businessContact: '', businessHours: '', managerUserId: '' }); break
+      case 'store-detail': this.addForm('store-edit', { businessStatus: 'OPEN', businessContact: '', businessHours: '', managerUserId: '' }, null, renewed); break
       case 'staff': this.addForm('staff-query', { storeId: '', q: '', page: '1' }); break
       case 'reports':
         this.addForm('report-query', { storeId: '', dateFrom: today, dateTo: today, page: '1' })
@@ -199,6 +199,7 @@ export class StoresController {
       if (form.kind === 'store-create' && (!validUUID(fields.organizationId) || this.state.selectedOrganization?.id !== fields.organizationId || !canOrganizationLookup(this.client.current(), op('store', 'create'), fields.organizationId))) return '请先从平台门店目录选择一个有权登记的门店组织。'
       if (!['OPEN', 'CLOSED'].includes(fields.businessStatus)) return '请选择营业状态。'
       if (Array.from(fields.businessContact).length > 200 || fields.businessContact.includes('\0')) return '业务联系信息最多 200 个字符。'
+      if (Array.from(fields.businessHours).length > 200 || fields.businessHours.includes('\0')) return '营业时间最多 200 个字符。'
       if (fields.managerUserId && !validUUID(fields.managerUserId)) return '负责人用户 ID 必须为有效 UUID，留空可清除负责人。'
     }
     if (['report-create', 'report-edit'].includes(form.kind)) {
@@ -246,7 +247,7 @@ export class StoresController {
     form.sent = sent; form.pending = true; form.error = ''; form.conflict = false; this.state.notice = ''; this.emit()
     try {
       let result: Store | DailyReport
-      const storeBody = { businessStatus: fields.businessStatus as 'OPEN' | 'CLOSED', businessContact: fields.businessContact, managerUserId: fields.managerUserId || null }
+      const storeBody = { businessStatus: fields.businessStatus as 'OPEN' | 'CLOSED', businessContact: fields.businessContact, businessHours: fields.businessHours, managerUserId: fields.managerUserId || null }
       switch (form.kind) {
         case 'store-create': result = await this.client.createStore({ organizationId: fields.organizationId, ...storeBody }); break
         case 'store-edit': result = await this.client.updateStore(sent.target!.id, { version: sent.version!, ...storeBody }); break
@@ -309,7 +310,7 @@ export class StoresController {
     if (!this.allowed(form.kind === 'store-edit' ? STORE_READ : REPORT_READ, row)) return
     this.state.detail = row; form.latest = row
     if (!form.dirty && !form.conflict && !form.sent) {
-      form.fields = 'name' in row ? { businessStatus: row.businessStatus, businessContact: row.businessContact, managerUserId: row.managerUserId ?? '' } : { amount: row.amount, note: row.note }
+      form.fields = 'name' in row ? { businessStatus: row.businessStatus, businessContact: row.businessContact, businessHours: row.businessHours, managerUserId: row.managerUserId ?? '' } : { amount: row.amount, note: row.note }
       form.target = row; form.version = row.version; form.awaitingRead = false; form.latest = null
     }
   }

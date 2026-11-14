@@ -172,6 +172,7 @@ CREATE TABLE public.stores (
     name character varying(200) NOT NULL,
     business_status character varying(6) NOT NULL,
     business_contact character varying(200) NOT NULL,
+    business_hours character varying(200) DEFAULT ''::character varying NOT NULL,
     manager_user_id uuid,
     manager_display_name character varying(100),
     version integer DEFAULT 1 NOT NULL,

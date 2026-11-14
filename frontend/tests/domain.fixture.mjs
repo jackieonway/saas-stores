@@ -41,7 +41,7 @@ export const baseRow = { tenantId: tenant, organizationId: organization, ownerUs
   version: 1, createdAt: '2026-10-18T01:00:00.000Z', updatedAt: '2026-10-18T01:00:00.000Z' }
 export const platformOrganization = { contractVersion: '1.0', contextVersion: 'a'.repeat(64), expiresAt: '2027-01-01T00:00:00.000Z', revision: 'b'.repeat(64), id: organization, tenantId: tenant, parentId: null, name: '城北门店', code: 'STORE-01', organizationType: 'STORE', status: 'ENABLED', path: '/总部/城北门店', province: '', city: '', district: '', township: '', village: '', address: '城北路1号', contactName: '', contactPhone: '', contactEmail: '' }
 export const organizationPage = (row = platformOrganization, pageNumber = 1, size = 10) => ({ contractVersion: '1.0', contextVersion: row?.contextVersion || 'a'.repeat(64), expiresAt: '2027-01-01T00:00:00.000Z', ...page(row, pageNumber, size) })
-export const store = { ...baseRow, id: storeId, name: platformOrganization.name, organization: platformOrganization, businessStatus: 'OPEN', businessContact: '', managerUserId: null, managerDisplayName: null }
+export const store = { ...baseRow, id: storeId, name: platformOrganization.name, organization: platformOrganization, businessStatus: 'OPEN', businessContact: '', businessHours: '', managerUserId: null, managerDisplayName: null }
 export const staff = { id: memberId, organizationId: organization, displayName: '门店员工' }
 export const report = { ...baseRow, id: reportId, storeId, businessDate: '2026-10-18', amount: '9999999999999999.99', note: '营业录入' }
 export const member = { id: memberId, organizationId: organization, displayName: '门店员工' }

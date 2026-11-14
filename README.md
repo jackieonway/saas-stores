@@ -1,6 +1,6 @@
 # 门店微应用
 
-`saas-stores` 是平台的 qiankun 门店业务子应用。门店是平台的 STORE 组织：平台统一维护组织身份、层级、地址与成员，门店应用维护营业状态、营业联系信息、营业联系人、日报和统计。前端使用 React / TypeScript / Vite，后端是独立 Rust HTTP 服务，业务数据保存在专属 PostgreSQL 数据库。
+`saas-stores` 是平台的 qiankun 门店业务子应用。门店是平台的 STORE 组织：平台统一维护组织身份、层级、地址与成员，门店应用维护营业状态、营业时间、营业联系信息、营业联系人、日报和统计。前端使用 React / TypeScript / Vite，后端是独立 Rust HTTP 服务，业务数据保存在专属 PostgreSQL 数据库。
 
 ## 架构与职责
 

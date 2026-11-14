@@ -17,8 +17,8 @@ export interface ReportQuery extends PageQuery { dateFrom?: BusinessDate; dateTo
 export interface SummaryQuery { dateFrom: BusinessDate; dateTo: BusinessDate; storeId?: UUID }
 export interface MemberQuery extends PageQuery { organizationId?: UUID; q?: string }
 export interface OrganizationQuery extends PageQuery { q?: string }
-export interface CreateStore { organizationId: UUID; businessStatus: BusinessStatus; businessContact: string; managerUserId?: UUID | null }
-export interface UpdateStore { version: number; businessStatus?: BusinessStatus; businessContact?: string; managerUserId?: UUID | null }
+export interface CreateStore { organizationId: UUID; businessStatus: BusinessStatus; businessContact: string; businessHours?: string; managerUserId?: UUID | null }
+export interface UpdateStore { version: number; businessStatus?: BusinessStatus; businessContact?: string; businessHours?: string; managerUserId?: UUID | null }
 export interface CreateDailyReport { businessDate: BusinessDate; amount: DecimalAmount; note?: string }
 export interface UpdateDailyReport { version: number; amount?: DecimalAmount; note?: string }
 export interface ClientSnapshot { readonly props: Props; readonly generation: number; readonly signal: AbortSignal }
@@ -93,11 +93,11 @@ function base(value: Record<string, unknown>) {
     validVersion(value.version) && timestamp(value.createdAt) && timestamp(value.updatedAt) && value.updatedAt >= value.createdAt)
 }
 function storeResponse(value: unknown): Store {
-  keys(value, [...baseFields, 'name', 'businessStatus', 'businessContact', 'managerUserId', 'managerDisplayName', 'organization'])
+  keys(value, [...baseFields, 'name', 'businessStatus', 'businessContact', 'businessHours', 'managerUserId', 'managerDisplayName', 'organization'])
   base(value)
   const organization = organizationResponse(value.organization)
   shape(equal(organization.id, value.organizationId as string) && equal(organization.tenantId, value.tenantId as string) && value.name === organization.name)
-  shape(text(value.name, 200) && !!value.name.trim() && text(value.businessContact, 200) &&
+  shape(text(value.name, 200) && !!value.name.trim() && text(value.businessContact, 200) && text(value.businessHours, 200) &&
     (value.businessStatus === 'OPEN' || value.businessStatus === 'CLOSED') &&
     (value.managerUserId === null && value.managerDisplayName === null ||
       validUUID(value.managerUserId) && text(value.managerDisplayName, 100) && !!value.managerDisplayName.trim()))
@@ -153,12 +153,13 @@ function queryString(query: object): string {
   return params.size ? '?' + params : ''
 }
 function storeInput(value: unknown, update: boolean) {
-  const fields = ['businessStatus', 'businessContact', 'managerUserId']
+  const fields = ['businessStatus', 'businessContact', 'businessHours', 'managerUserId']
   keys(value, update ? ['version', ...fields] : ['organizationId', ...fields], update ? ['version'] : ['organizationId', 'businessStatus', 'businessContact'])
   shape(!update || validVersion(value.version, true) && fields.some(key => Object.hasOwn(value, key)))
   if (!update) shape(validUUID(value.organizationId))
   if (Object.hasOwn(value, 'businessStatus')) shape(value.businessStatus === 'OPEN' || value.businessStatus === 'CLOSED')
   if (Object.hasOwn(value, 'businessContact')) shape(text(value.businessContact, 200))
+  if (Object.hasOwn(value, 'businessHours')) shape(text(value.businessHours, 200))
   if (Object.hasOwn(value, 'managerUserId')) shape(value.managerUserId === null || validUUID(value.managerUserId))
 }
 function reportInput(value: unknown, update: boolean) {

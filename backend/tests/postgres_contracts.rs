@@ -909,6 +909,7 @@ async fn platform_store_snapshot_guards_canonical_http_reads_and_writes() {
         let (status, cleared) = api_call(&app, "PATCH", &profile_path, Some(json!({"version":3,"businessStatus":"CLOSED","managerUserId":null})), "app-token").await;
         assert_eq!(status, 200, "{cleared}");
         assert_eq!(cleared["version"], 4);
+        assert_eq!(cleared["businessHours"], "");
         assert!(cleared["managerUserId"].is_null());
         assert!(cleared["managerDisplayName"].is_null());
         assert!(state.organization_reads.load(Ordering::SeqCst) >= 20);
@@ -1096,10 +1097,11 @@ async fn employee_member_candidates_and_manager_writes_preserve_the_user_id_cont
         assert_eq!(business_snapshot(&pool).await, before);
         let (status, created) = api_call(&app, "POST", "/stores-api/stores", Some(json!({
             "organizationId":state.active,"businessStatus":"OPEN",
-            "businessContact":"Employee contact","managerUserId":dual_user,
+            "businessContact":"Employee contact","businessHours":"周一至周五 09:00–18:00\n周末休息","managerUserId":dual_user,
         })), "app-token").await;
         assert_eq!(status, 201, "{created}");
         assert_eq!(created["managerUserId"], dual_user.to_string());
+        assert_eq!(created["businessHours"], "周一至周五 09:00–18:00\n周末休息");
         assert_eq!(created["managerDisplayName"], "Dual employee");
         assert_eq!(created["version"], 1);
         let profile = created["id"].as_str().unwrap();
@@ -1154,10 +1156,13 @@ async fn employee_member_candidates_and_manager_writes_preserve_the_user_id_cont
         }
         assert_eq!(business_snapshot(&pool).await, before);
         let (status, updated) = api_call(&app, "PATCH", &profile_path, Some(json!({
-            "version":1,"managerUserId":state.actor,
+            "version":1,"businessHours":"每日 18:00–次日 02:00","managerUserId":state.actor,
         })), "app-token").await;
         assert_eq!(status, 200, "{updated}");
         assert_eq!(updated["managerUserId"], state.actor.to_string());
+        assert_eq!(updated["businessHours"], "每日 18:00–次日 02:00");
+        let (_, persisted) = api_call(&app, "GET", &profile_path, None, "app-token").await;
+        assert_eq!(persisted["businessHours"], "每日 18:00–次日 02:00");
         assert_eq!(updated["managerDisplayName"], "Current member");
         let (status, updated) = api_call(&app, "PATCH", &profile_path, Some(json!({
             "version":2,"managerUserId":dual_user,
@@ -1166,6 +1171,7 @@ async fn employee_member_candidates_and_manager_writes_preserve_the_user_id_cont
         assert_eq!(updated["managerUserId"], dual_user.to_string());
         assert_eq!(updated["managerDisplayName"], "Dual employee");
         assert_eq!(updated["version"], 3);
+        assert_eq!(updated["businessHours"], "每日 18:00–次日 02:00");
 
         state.members.lock().unwrap().iter_mut()
             .find(|member| member.membership == dual_employee_membership).unwrap().enabled = false;
@@ -1193,10 +1199,11 @@ async fn employee_member_candidates_and_manager_writes_preserve_the_user_id_cont
         assert_eq!(staff["total"], 1);
         assert_eq!(staff["records"], json!([{"id":state.actor,"organizationId":state.active,"displayName":"Current member"}]));
         let (status, cleared) = api_call(&app, "PATCH", &profile_path, Some(json!({
-            "version":3,"managerUserId":null,"businessContact":"Explicitly cleared",
+            "version":3,"managerUserId":null,"businessContact":"Explicitly cleared","businessHours":"",
         })), "app-token").await;
         assert_eq!(status, 200, "{cleared}");
         assert_eq!(cleared["version"], 4);
+        assert_eq!(cleared["businessHours"], "");
         assert!(cleared["managerUserId"].is_null());
         assert!(cleared["managerDisplayName"].is_null());
         check("manager_update_rejects_customer_member_ids_disabled_and_retained_stale_targets_but_allows_clear");

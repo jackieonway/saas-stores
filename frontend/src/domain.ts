@@ -25,7 +25,7 @@ export interface StoreOrganization {
 export interface ScopedRow { tenantId: UUID; organizationId: UUID; ownerUserId: UUID }
 export interface VersionedRow extends ScopedRow { id: UUID; version: number; createdAt: string; updatedAt: string }
 export interface Store extends VersionedRow {
-  name: string; businessStatus: BusinessStatus; businessContact: string
+  name: string; businessStatus: BusinessStatus; businessContact: string; businessHours: string
   managerUserId: UUID | null; managerDisplayName: string | null
   organization: StoreOrganization
 }

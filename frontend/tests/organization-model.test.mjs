@@ -144,7 +144,7 @@ test('real React create view selects a platform STORE before showing business fi
     controller.patch(form.id, 'name', '伪造组织名称')
     controller.patch(form.id, 'businessContact', '营业联络信息')
     await controller.submit(form.id)
-    assert.deepEqual(writes, [{ organizationId: child, businessStatus: 'OPEN', businessContact: '营业联络信息', managerUserId: null }])
+    assert.deepEqual(writes, [{ organizationId: child, businessStatus: 'OPEN', businessContact: '营业联络信息', businessHours: '', managerUserId: null }])
   } finally { controller.dispose() }
 })
 
@@ -385,5 +385,19 @@ test('known-success create stays blocked through renewal and tracks each selecte
     controller.selectOrganization(form.id, organization); assert.equal(form.completedId, null); await controller.submit(form.id)
     assert.equal(writes.length, 2); assert.equal(form.completedId, memberId)
     controller.selectOrganization(form.id, child); assert.equal(form.completedId, storeId); await controller.submit(form.id); assert.equal(writes.length, 2)
+  } finally { controller.dispose() }
+})
+
+
+test('store maintenance uses platform navigation and renders editable business hours', async () => {
+  const controller = new StoresController({ fetchImpl: async () => response(childStore) })
+  try {
+    controller.setContext({ ...subtreeContext(), routePath: '/micro/stores/stores/' + childStore.id })
+    await tick()
+    const html = render(controller)
+    assert.doesNotMatch(html, /app-sidebar|门店业务导航|STORES \/ OPERATIONS/)
+    assert.match(html, /name="businessHours"/)
+    assert.match(html, /营业时间/)
+    assert.match(html, /返回门店列表/)
   } finally { controller.dispose() }
 })
