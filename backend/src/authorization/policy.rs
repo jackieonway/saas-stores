@@ -76,14 +76,6 @@ impl Action {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Scope {
-    SelfOnly,
-    Org,
-    OrgSubtree,
-    Tenant,
-}
-
 /// Constructed only after current client-authenticated introspection and the
 /// matching application's fresh context. It never contains credentials.
 pub(crate) struct Authorized {
@@ -91,8 +83,6 @@ pub(crate) struct Authorized {
     user_id: Uuid,
     organization_id: Uuid,
     organization_ceiling: Option<Vec<Uuid>>,
-    scope: Scope,
-    grant_organization_ids: Vec<Uuid>,
     resource: Resource,
     action: Action,
     expires_at: i64,
@@ -123,8 +113,7 @@ impl Authorized {
             && self.context_version == current.context_version
             && self.resource == current.resource
             && self.action == current.action
-            && self.scope == current.scope
-            && self.grant_organization_ids == current.grant_organization_ids
+            && self.organization_ceiling == current.organization_ceiling
     }
     pub(crate) fn tenant_id(&self) -> Uuid {
         self.tenant_id
@@ -138,32 +127,17 @@ impl Authorized {
     pub(crate) fn organization_ceiling(&self) -> Option<&[Uuid]> {
         self.organization_ceiling.as_deref()
     }
-    pub(crate) fn scope(&self) -> Scope {
-        self.scope
-    }
     pub(crate) fn resource(&self) -> Resource {
         self.resource
     }
     pub(crate) fn action(&self) -> Action {
         self.action
     }
-    pub(crate) fn grant_organization_ids(&self) -> &[Uuid] {
-        &self.grant_organization_ids
-    }
     pub(crate) fn context_version(&self) -> &str {
         &self.context_version
     }
     pub(crate) fn allows_organization_metadata(&self, org: Uuid) -> bool {
         self.within_ceiling(org)
-            && match self.scope {
-                Scope::SelfOnly => {
-                    self.grant_organization_ids.is_empty()
-                        || self.grant_organization_ids.contains(&org)
-                }
-                Scope::Org => org == self.organization_id,
-                Scope::OrgSubtree => self.grant_organization_ids.contains(&org),
-                Scope::Tenant => true,
-            }
     }
     pub(crate) fn bind_store_organizations(
         &mut self,
@@ -209,30 +183,15 @@ impl Authorized {
     /// SELF. Merely owning an existing child record does not widen that target.
     pub(crate) fn require_organization(&self, org: Uuid) -> Result<(), ApiError> {
         self.assert_fresh()?;
-        let in_grant = match self.scope {
-            Scope::SelfOnly | Scope::Org => org == self.organization_id,
-            Scope::OrgSubtree => self.grant_organization_ids.contains(&org),
-            Scope::Tenant => true,
-        };
-        if in_grant && self.within_ceiling(org) {
+        if self.within_ceiling(org) {
             Ok(())
         } else {
             Err(ApiError::data_denied())
         }
     }
-    pub(crate) fn require_row(&self, org: Uuid, owner: Uuid) -> Result<(), ApiError> {
+    pub(crate) fn require_row(&self, org: Uuid, _owner: Uuid) -> Result<(), ApiError> {
         self.assert_fresh()?;
-        let in_grant = match self.scope {
-            Scope::SelfOnly => {
-                owner == self.user_id
-                    && (self.grant_organization_ids.is_empty()
-                        || self.grant_organization_ids.contains(&org))
-            }
-            Scope::Org => org == self.organization_id,
-            Scope::OrgSubtree => self.grant_organization_ids.contains(&org),
-            Scope::Tenant => true,
-        };
-        if in_grant && self.within_ceiling(org) {
+        if self.within_ceiling(org) {
             Ok(())
         } else {
             Err(ApiError::data_denied())
@@ -473,8 +432,10 @@ pub(super) fn validate_context(
             Some(ids)
         }
     };
-    let (scope, grant_organization_ids) =
-        grant(context, identity, resource.as_str(), action.as_str())?;
+    let permission = format!("{}:{}", resource.as_str(), action.as_str());
+    if !context.get("permissions").and_then(Value::as_array).is_some_and(|items| items.iter().any(|p| p.as_str() == Some(&permission))) {
+        return Err(operation_denied());
+    }
     let effective_expiry = i128::from(expires_at).min(identity.expires_at) as i64;
     if effective_expiry <= now {
         return Err(invalid());
@@ -484,8 +445,6 @@ pub(super) fn validate_context(
         user_id: identity.user,
         organization_id: identity.organization,
         organization_ceiling,
-        scope,
-        grant_organization_ids,
         resource,
         action,
         expires_at: effective_expiry,
@@ -495,49 +454,6 @@ pub(super) fn validate_context(
     })
 }
 
-fn grant(
-    context: &Value,
-    identity: &TokenIdentity,
-    resource: &str,
-    action: &str,
-) -> Result<(Scope, Vec<Uuid>), ApiError> {
-    let permission = format!("{resource}:{action}");
-    if !context
-        .get("permissions")
-        .and_then(Value::as_array)
-        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(&permission)))
-    {
-        return Err(operation_denied());
-    }
-    let grants = context
-        .get("dataGrants")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let mut matching = grants.iter().filter(|grant| {
-        grant.get("resource").and_then(Value::as_str) == Some(resource)
-            && grant.get("action").and_then(Value::as_str) == Some(action)
-    });
-    let grant = matching.next().ok_or_else(ApiError::data_denied)?;
-    if matching.next().is_some()
-        || grant.get("tenantId").and_then(id) != Some(identity.tenant)
-        || grant.get("subjectUserId").and_then(id) != Some(identity.user)
-    {
-        return Err(ApiError::data_denied());
-    }
-    let ids = grant
-        .get("organizationIds")
-        .and_then(organization_ids)
-        .ok_or_else(ApiError::data_denied)?;
-    let scope = match grant.get("scope").and_then(Value::as_str) {
-        Some("SELF") if ids.is_empty() || ids.contains(&identity.organization) => Scope::SelfOnly,
-        Some("ORG") if ids == [identity.organization] => Scope::Org,
-        Some("ORG_SUBTREE") if ids.contains(&identity.organization) => Scope::OrgSubtree,
-        Some("TENANT") if ids.is_empty() => Scope::Tenant,
-        _ => return Err(ApiError::data_denied()),
-    };
-    Ok((scope, ids))
-}
 
 fn organization_ids(value: &Value) -> Option<Vec<Uuid>> {
     let values = value.as_array()?;

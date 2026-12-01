@@ -310,7 +310,6 @@ struct PlatformFixture {
     parent: Uuid,
     active: Uuid,
     excluded: [Uuid; 2],
-    self_scope: AtomicBool,
     expired: AtomicBool,
     lease_ms: AtomicU64,
     check_unlocked: AtomicBool,
@@ -338,7 +337,6 @@ impl PlatformFixture {
             parent: new_id(),
             active: new_id(),
             excluded: [new_id(), new_id()],
-            self_scope: AtomicBool::new(false),
             expired: AtomicBool::new(false),
             lease_ms: AtomicU64::new(2000),
             check_unlocked: AtomicBool::new(true),
@@ -501,11 +499,6 @@ async fn platform_response(
         };
         let resource = &fields["resource"];
         let action = &fields["action"];
-        let scope = if state.self_scope.load(Ordering::SeqCst) {
-            "SELF"
-        } else {
-            "TENANT"
-        };
         let now = chrono::Utc::now().timestamp_millis();
         let mut reply = json!({
             "contractVersion":"resource-authorization/1","issuer":"https://identity.example.test",
@@ -523,9 +516,7 @@ async fn platform_response(
                 "user":{"id":actor},"tenant":{"id":state.tenant},"organization":{"id":state.parent},
                 "application":{"id":"55555555-5555-7555-8555-555555555555"},
                 "organizationScopeIds":[state.parent,state.active,state.excluded[0],state.excluded[1]],
-                "permissions":[format!("{resource}:{action}")],
-                "dataGrants":[{"resource":resource,"action":action,"tenantId":state.tenant,
-                    "subjectUserId":actor,"scope":scope,"organizationIds":[]}]}
+                "permissions":[format!("{resource}:{action}")]}
         });
         match fields["token"].as_str() {
             "machine-token" => {
@@ -879,25 +870,23 @@ async fn platform_store_snapshot_guards_canonical_http_reads_and_writes() {
         assert_eq!(business_snapshot(&pool).await, before);
         check("http_snapshot_excludes_non_store_disabled_legacy_rows_and_summary");
 
-        state.self_scope.store(true, Ordering::SeqCst);
         let profile_path = format!("/stores-api/stores/{}", profiles[0]);
         assert_eq!(api_call(&app, "GET", &profile_path, None, "app-token").await.0, 200);
-        assert_eq!(api_call(&app, "GET", &profile_path, None, "other-token").await.0, 404);
+        assert_eq!(api_call(&app, "GET", &profile_path, None, "other-token").await.0, 200);
         assert_eq!(api_call(&app, "GET", &format!("/stores-api/daily-reports/{}", reports[0]), None, "app-token").await.0, 200);
-        assert_eq!(api_call(&app, "GET", &format!("/stores-api/daily-reports/{other_report}"), None, "app-token").await.0, 404);
+        assert_eq!(api_call(&app, "GET", &format!("/stores-api/daily-reports/{other_report}"), None, "app-token").await.0, 200);
         assert_eq!(api_call(&app, "GET", &format!("/stores-api/daily-reports/{other_report}"), None, "other-token").await.0, 200);
         let (_, summary) = api_call(&app, "GET", summary_path, None, "app-token").await;
-        assert_eq!((summary["count"].clone(), summary["totalAmount"].clone()), (json!(1), json!("10.00")));
-        let (status, updated) = api_call(&app, "PATCH", &profile_path, Some(json!({"version":1,"businessContact":"Self changed"})), "app-token").await;
+        assert_eq!((summary["count"].clone(), summary["totalAmount"].clone()), (json!(2), json!("50.00")));
+        let (status, updated) = api_call(&app, "PATCH", &profile_path, Some(json!({"version":1,"businessContact":"Updated"})), "app-token").await;
         assert_eq!(status, 200, "{updated}");
         assert_eq!(updated["version"], 2);
         let before = business_snapshot(&pool).await;
-        assert_eq!(api_call(&app, "PATCH", &profile_path, Some(json!({"version":2,"businessStatus":"CLOSED"})), "other-token").await.0, 404);
         state.expired.store(true, Ordering::SeqCst);
         assert_eq!(api_call(&app, "PATCH", &profile_path, Some(json!({"version":2,"businessContact":"Expired write"})), "app-token").await.0, 503);
         state.expired.store(false, Ordering::SeqCst);
         assert_eq!(business_snapshot(&pool).await, before);
-        check("self_owned_child_read_write_and_expired_projection_rejection");
+        check("same_organization_read_write_and_expired_projection_rejection");
 
         sqlx::query("UPDATE stores SET manager_user_id=$1,manager_display_name='Old manager',version=version+1 WHERE id=$2")
             .bind(state.other).bind(profiles[0]).execute(&pool).await.unwrap();
@@ -913,7 +902,7 @@ async fn platform_store_snapshot_guards_canonical_http_reads_and_writes() {
         assert!(cleared["managerUserId"].is_null());
         assert!(cleared["managerDisplayName"].is_null());
         assert!(state.organization_reads.load(Ordering::SeqCst) >= 20);
-        check("self_outside_contact_revalidation_and_organization_http_without_pool_or_row_locks");
+        check("contact_revalidation_and_organization_http_without_pool_or_row_locks");
 
         // Hold the real row lock before the API call. Only this contention case
         // skips the NOWAIT probe, since the test deliberately owns that lock;

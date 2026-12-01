@@ -148,7 +148,7 @@ test('every real authorization change synchronously fences old reads, including 
     ['token expiry', props => ({ ...props, tokenExpiresAt: new Date(Date.parse(props.tokenExpiresAt) + 1000).toISOString() })],
     ['epoch', props => ({ ...props, contextEpoch: 2 })], ['version', props => ({ ...props, contextVersion: 'b'.repeat(64) })],
     ['permissions', props => ({ ...props, permissions: props.permissions.filter(value => value !== 'store:update') })],
-    ['grant', props => ({ ...props, dataGrants: props.dataGrants.map(grant => ({ ...grant, scope: 'TENANT', organizationIds: [] })) })],
+    ['organization ceiling', props => ({ ...props, organizationScopeIds: [props.organization.id] })],
     ['menus', props => ({ ...props, menus: props.menus.slice(1) })], ['host signal', props => ({ ...props, signal: new AbortController().signal })],
   ]
   for (const [name, change] of changes) await t.test(name, async () => {

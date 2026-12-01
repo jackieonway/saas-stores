@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub(crate) use organizations::{organization_query, OrganizationSet};
-pub(crate) use policy::{Action, Authorized, Resource, Scope};
+pub(crate) use policy::{Action, Authorized, Resource};
 
 #[derive(Clone)]
 pub(crate) struct Authorizer {
@@ -362,38 +362,11 @@ fn validate_page(
 }
 
 impl Authorized {
-    /// A full parameterized tenant/grant/owner/hard-ceiling predicate. The caller
-    /// has emitted WHERE and adds its own resource-specific active conditions.
+    /// A full parameterized tenant/hard-ceiling predicate.
     pub(crate) fn append_scope(&self, query: &mut QueryBuilder<'_, Postgres>) {
         query.push("tenant_id=").push_bind(self.tenant_id());
         if let Some(ids) = self.organization_ceiling() {
-            query
-                .push(" AND organization_id=ANY(")
-                .push_bind(ids.to_vec())
-                .push("::uuid[])");
-        }
-        match self.scope() {
-            Scope::SelfOnly => {
-                query.push(" AND owner_user_id=").push_bind(self.user_id());
-                if !self.grant_organization_ids().is_empty() {
-                    query
-                        .push(" AND organization_id=ANY(")
-                        .push_bind(self.grant_organization_ids().to_vec())
-                        .push("::uuid[])");
-                }
-            }
-            Scope::Org => {
-                query
-                    .push(" AND organization_id=")
-                    .push_bind(self.organization_id());
-            }
-            Scope::OrgSubtree => {
-                query
-                    .push(" AND organization_id=ANY(")
-                    .push_bind(self.grant_organization_ids().to_vec())
-                    .push("::uuid[])");
-            }
-            Scope::Tenant => {}
+            query.push(" AND organization_id=ANY(").push_bind(ids.to_vec()).push("::uuid[])");
         }
     }
 }

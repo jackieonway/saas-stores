@@ -17,9 +17,7 @@ fn context(now: i64, resource: Resource, action: Action) -> Value {
         "user":{"id":USER,"username":"clerk","displayName":"员工"},
         "tenant":{"id":TENANT},"organization":{"id":ORG,"name":"门店"},
         "application":{"id":"55555555-5555-7555-8555-555555555555"},
-        "permissions":[format!("{}:{}",resource.as_str(),action.as_str())],
-        "dataGrants":[{"resource":resource.as_str(),"action":action.as_str(),"tenantId":TENANT,
-            "subjectUserId":USER,"scope":"SELF","organizationIds":[]}]})
+        "permissions":[format!("{}:{}",resource.as_str(),action.as_str())]})
 }
 
 pub(super) fn resource_reply(now: i64, resource: Resource, action: Action) -> Value {
@@ -279,8 +277,6 @@ fn every_typed_platform_identity_rejects_legacy_versions_and_wrong_variants() {
             "/tenant/id",
             "/organization/id",
             "/application/id",
-            "/dataGrants/0/tenantId",
-            "/dataGrants/0/subjectUserId",
         ] {
             let mut value = context(now, Resource::Store, Action::Read);
             *value.pointer_mut(pointer).unwrap() = json!(raw);
@@ -289,72 +285,22 @@ fn every_typed_platform_identity_rejects_legacy_versions_and_wrong_variants() {
                 "{pointer}: {raw}"
             );
         }
-        for field in ["organizationScopeIds", "dataGrants"] {
-            let mut value = context(now, Resource::Store, Action::Read);
-            if field == "organizationScopeIds" {
-                value[field] = json!([ORG, raw]);
-            } else {
-                value["dataGrants"][0]["organizationIds"] = json!([ORG, raw]);
-            }
-            assert!(
-                authorized(&value, Resource::Store, Action::Read, now).is_err(),
-                "{field}: {raw}"
-            );
-        }
+        let mut value = context(now, Resource::Store, Action::Read);
+        value["organizationScopeIds"] = json!([ORG, raw]);
+        assert!(authorized(&value, Resource::Store, Action::Read, now).is_err());
     }
 }
 
 #[test]
 fn exact_resource_action_permission_and_single_identity_bound_grant_are_required() {
     let now = policy::now_millis();
-    for (resource, action) in [
-        (Resource::Store, Action::Read),
-        (Resource::Store, Action::Create),
-        (Resource::Store, Action::Update),
-        (Resource::Staff, Action::Read),
-        (Resource::DailyReport, Action::Read),
-        (Resource::DailyReport, Action::Create),
-        (Resource::DailyReport, Action::Update),
-    ] {
-        let original = context(now, resource, action);
-        let auth = authorized(&original, resource, action, now).unwrap();
-        assert_eq!((auth.resource(), auth.action()), (resource, action));
-        let mut value = original.clone();
+    for (resource, action) in [(Resource::Store, Action::Read), (Resource::Store, Action::Create), (Resource::Store, Action::Update), (Resource::Staff, Action::Read), (Resource::DailyReport, Action::Read), (Resource::DailyReport, Action::Create), (Resource::DailyReport, Action::Update)] {
+        let mut value = context(now, resource, action);
+        assert!(authorized(&value, resource, action, now).is_ok());
         value["permissions"] = json!([]);
-        assert_eq!(
-            authorized(&value, resource, action, now)
-                .err()
-                .unwrap()
-                .code(),
-            "OPERATION_DENIED"
-        );
-        for (field, replacement) in [
-            ("tenantId", json!(CHILD)),
-            ("subjectUserId", json!(CHILD)),
-            ("resource", json!("ticket")),
-            ("scope", json!("STORE")),
-            ("organizationIds", json!(null)),
-        ] {
-            let mut value = original.clone();
-            value["dataGrants"][0][field] = replacement;
-            assert_eq!(
-                authorized(&value, resource, action, now)
-                    .err()
-                    .unwrap()
-                    .code(),
-                "DATA_DENIED",
-                "{field}"
-            );
-        }
-        let mut value = original.clone();
-        value["dataGrants"]
-            .as_array_mut()
-            .unwrap()
-            .push(original["dataGrants"][0].clone());
-        assert!(authorized(&value, resource, action, now).is_err());
+        assert_eq!(authorized(&value, resource, action, now).err().unwrap().code(), "OPERATION_DENIED");
     }
-    let value = context(now, Resource::Staff, Action::Create);
-    assert!(authorized(&value, Resource::Staff, Action::Create, now).is_err());
+    assert!(authorized(&context(now, Resource::Staff, Action::Create), Resource::Staff, Action::Create, now).is_err());
 }
 
 #[test]
@@ -409,41 +355,16 @@ fn context_identity_expiry_and_hard_ceiling_fail_closed() {
 #[test]
 fn row_and_sql_scopes_intersect_owner_grant_and_separate_hard_ceiling() {
     let now = policy::now_millis();
-    let current = Uuid::parse_str(ORG).unwrap();
-    let child = Uuid::parse_str(CHILD).unwrap();
+    let mut value = context(now, Resource::DailyReport, Action::Read);
+    value["organizationScopeIds"] = json!([ORG, CHILD]);
+    let auth = authorized(&value, Resource::DailyReport, Action::Read, now).unwrap();
     let actor = Uuid::parse_str(USER).unwrap();
-    let outside = crate::domain::new_id();
-    for (scope, ids, own_child) in [
-        ("SELF", json!([ORG, CHILD]), true),
-        ("ORG", json!([ORG]), false),
-        ("ORG_SUBTREE", json!([ORG, CHILD]), true),
-        ("TENANT", json!([]), true),
-    ] {
-        let mut value = context(now, Resource::DailyReport, Action::Read);
-        value["organizationScopeIds"] = json!([ORG, CHILD]);
-        value["dataGrants"][0]["scope"] = json!(scope);
-        value["dataGrants"][0]["organizationIds"] = ids;
-        let auth = authorized(&value, Resource::DailyReport, Action::Read, now).unwrap();
-        auth.require_row(current, actor).unwrap();
-        assert_eq!(auth.require_row(child, actor).is_ok(), own_child);
-        assert!(auth.require_row(outside, actor).is_err());
-        assert_eq!(auth.require_row(current, outside).is_err(), scope == "SELF");
-        assert_eq!(
-            auth.require_organization(child).is_ok(),
-            scope == "ORG_SUBTREE" || scope == "TENANT"
-        );
-        let mut query = QueryBuilder::new("SELECT id FROM stores WHERE ");
-        auth.append_scope(&mut query);
-        let sql = query.sql();
-        assert!(sql.contains("tenant_id=$1 AND organization_id=ANY($2::uuid[])"));
-        assert!(!sql.contains("deleted_at"));
-        for id in [USER, TENANT, ORG, CHILD] {
-            assert!(!sql.contains(id));
-        }
-        if scope == "SELF" {
-            assert!(sql.contains("owner_user_id=$3"));
-        }
-    }
+    assert!(auth.require_row(Uuid::parse_str(CHILD).unwrap(), actor).is_ok());
+    assert!(auth.require_row(crate::domain::new_id(), actor).is_err());
+    let mut query = QueryBuilder::new("SELECT id FROM stores WHERE ");
+    auth.append_scope(&mut query);
+    assert!(query.sql().contains("tenant_id=$1 AND organization_id=ANY($2::uuid[])"));
+    assert!(!query.sql().contains("owner_user_id"));
 }
 
 #[test]

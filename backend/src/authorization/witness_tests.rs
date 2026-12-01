@@ -10,9 +10,7 @@ fn auth(resource: Resource, action: Action, user: Uuid) -> Authorized {
         "expiresAt":chrono::DateTime::from_timestamp_millis(now+20_000).unwrap().to_rfc3339(),
         "user":{"id":user},"tenant":{"id":tenant},"organization":{"id":org},
         "application":{"id":Uuid::from_u128(0x01900000000070008000000000000000 + 4)},
-        "permissions":[format!("{}:{}",resource.as_str(),action.as_str())],
-        "dataGrants":[{"resource":resource.as_str(),"action":action.as_str(),"tenantId":tenant,
-        "subjectUserId":user,"scope":"ORG","organizationIds":[org]}]});
+        "permissions":[format!("{}:{}",resource.as_str(),action.as_str())]});
     let mut reply = crate::authorization::tests::resource_reply(now, resource, action);
     reply["targetApplicationId"] = context["application"]["id"].clone();
     reply["context"] = context;

@@ -22,59 +22,42 @@ test('SDK 3 contexts remain valid and prior SDK contexts are rejected', () => {
   assert.equal(validContext({ ...context(), sdkVersion: '2.0.0' }), false)
 })
 
-test('all seven active operation pairs require their own permission and a unique identity-bound grant', () => {
+test('all seven active operation pairs require their own permission', () => {
   for (const operation of operations) {
     const props = grantContext(operation)
     assert.equal(can(props, operation, baseRow), true)
     assert.equal(can({ ...props, permissions: [] }, operation), false)
-    assert.equal(can({ ...props, dataGrants: [] }, operation), false)
-    assert.equal(can({ ...props, dataGrants: [...props.dataGrants, props.dataGrants[0]] }, operation), false)
-    for (const change of [{ tenantId: outside }, { subjectUserId: outside }, { scope: 'STORE' }, { organizationIds: [outside] }]) {
-      assert.equal(can({ ...props, dataGrants: [{ ...props.dataGrants[0], ...change }] }, operation), false)
-    }
     for (const other of operations.filter(item => item.resource !== operation.resource || item.action !== operation.action)) assert.equal(can(props, other), false)
   }
-  for (const bad of [{ resource: 'store', action: 'delete' }, { resource: 'store-daily-report', action: 'summary' }, { resource: 'store-staff', action: 'update' }, { resource: 'store-staff', action: 'assign' }, { resource: 'store-staff', action: 'unassign' }]) assert.equal(can(context(), bad), false)
+  for (const bad of [{ resource: 'store', action: 'delete' }, { resource: 'store-staff', action: 'update' }]) assert.equal(can(context(), bad), false)
 })
 
-test('the organization ceiling intersects every scope; missing ceiling means current organization only', () => {
-  const operation = { resource: 'store', action: 'read' }
-  for (const scope of ['SELF', 'ORG', 'ORG_SUBTREE', 'TENANT']) {
-    const props = grantContext(operation, scope)
-    assert.equal(can(props, operation, { ...baseRow, organizationId: outside }), false, scope)
-    assert.equal(can(props, operation, { ...baseRow, tenantId: outside }), false, scope)
-  }
-  const broad = grantContext(operation, 'TENANT')
-  assert.equal(can(broad, operation, { ...baseRow, organizationId: child }), true)
-  assert.equal(can({ ...broad, organizationScopeIds: undefined }, operation, { ...baseRow, organizationId: child }), false)
-  assert.equal(can({ ...broad, organizationScopeIds: null }, operation, { ...baseRow, organizationId: outside }), true)
-  const subtree = grantContext(operation, 'ORG_SUBTREE')
-  assert.equal(can(subtree, operation, { ...baseRow, organizationId: child }), true)
-  assert.equal(can({ ...subtree, organizationScopeIds: [organization] }, operation, { ...baseRow, organizationId: child }), false)
+test('organization ceiling and tenant constrain rows', () => {
+  const operation = { resource: 'store', action: 'read' }, props = context()
+  assert.equal(can(props, operation, { ...baseRow, organizationId: child }), true)
+  assert.equal(can(props, operation, { ...baseRow, organizationId: outside }), false)
+  assert.equal(can(props, operation, { ...baseRow, tenantId: outside }), false)
+  assert.equal(can({ ...props, organizationScopeIds: undefined }, operation, { ...baseRow, organizationId: child }), false)
+  assert.equal(can({ ...props, organizationScopeIds: null }, operation, { ...baseRow, organizationId: outside }), true)
 })
 
-test('SELF follows actual business resource owner, not the business contact', () => {
+test('records with different owners remain subject to tenant and organization boundaries', () => {
   for (const operation of [{ resource: 'store', action: 'update' }, { resource: 'store-daily-report', action: 'read' }]) {
-    const props = grantContext(operation, 'SELF')
-    assert.equal(can(props, operation, baseRow), true)
-    assert.equal(can(props, operation, { ...baseRow, ownerUserId: outside, managerUserId: user }), false)
+    const props = context()
+    assert.equal(can(props, operation, { ...baseRow, ownerUserId: outside }), true)
+    assert.equal(can(props, operation, { ...baseRow, organizationId: outside }), false)
   }
-  const operation = { resource: 'store', action: 'read' }, props = grantContext(operation, 'SELF')
-  const restricted = { ...props, dataGrants: [{ ...props.dataGrants[0], organizationIds: [organization] }] }
-  assert.equal(can(restricted, operation, { ...baseRow, organizationId: child }), false)
 })
 
-test('business-contact member lookup has exactly two purposes and independently limits target organization', () => {
-  const purposes = [{ resource: 'store', action: 'create' }, { resource: 'store', action: 'update' }]
-  for (const purpose of purposes) {
-    for (const scope of ['SELF', 'ORG', 'ORG_SUBTREE', 'TENANT']) {
-      const props = grantContext(purpose, scope)
-      assert.equal(canMemberLookup(props, purpose, organization), true)
-      assert.equal(canMemberLookup(props, purpose, child), scope === 'ORG_SUBTREE' || scope === 'TENANT')
-      assert.equal(canMemberLookup(props, purpose, outside), false)
-    }
+test('business-contact member lookup requires its purpose and organization ceiling', () => {
+  for (const purpose of [{ resource: 'store', action: 'create' }, { resource: 'store', action: 'update' }]) {
+    const props = context()
+    assert.equal(canMemberLookup(props, purpose, organization), true)
+    assert.equal(canMemberLookup(props, purpose, child), true)
+    assert.equal(canMemberLookup(props, purpose, outside), false)
+    assert.equal(canMemberLookup({ ...props, permissions: [] }, purpose, organization), false)
   }
-  for (const operation of operations.filter(operation => !purposes.some(purpose => purpose.resource === operation.resource && purpose.action === operation.action))) assert.equal(canMemberLookup(context(), operation, organization), false)
+  assert.equal(canMemberLookup(context(), { resource: 'store', action: 'read' }, organization), false)
 })
 
 test('frozen MENU routes authorize independently; BUTTON, missing MENU and unknown paths cannot stand in', () => {
@@ -91,8 +74,8 @@ test('frozen MENU routes authorize independently; BUTTON, missing MENU and unkno
     assert.equal(canRoute({ ...props, menus: [] }, path), false)
     assert.equal(canRoute({ ...props, menus: props.menus.map(menu => ({ ...menu, type: 'BUTTON' })) }, path), false)
   }
-  assert.equal(canRoute({ ...props, permissions: [], dataGrants: [] }, '/micro/stores'), true)
-  assert.equal(can({ ...props, permissions: [], dataGrants: [] }, { resource: 'store', action: 'read' }), false)
+  assert.equal(canRoute({ ...props, permissions: [] }, '/micro/stores'), true)
+  assert.equal(can({ ...props, permissions: [] }, { resource: 'store', action: 'read' }), false)
   assert.equal(canRoute({ ...props, permissions: [] }, '/micro/stores/store-create'), false)
   assert.equal(canRoute({ ...props, menus: [{ ...props.menus[0], type: 'DIR', children: [props.menus[2]] }] }, '/micro/stores/store-create'), true)
   for (const path of ['/elsewhere', '/micro/stores/missing', '/micro/stores/stores/store-create', '/micro/stores/stores/:id', '/micro/stores/daily-report-create/extra', '/micro/stores/daily-reports/summary']) {
@@ -103,19 +86,16 @@ test('frozen MENU routes authorize independently; BUTTON, missing MENU and unkno
 test('retired staff deep links show static platform guidance without requiring obsolete write permissions', () => {
   for (const path of ['/micro/stores/staff-assign', '/micro/stores/staff-unassign']) {
     assert.equal(routeView(path).kind, 'platform-membership')
-    assert.equal(canRoute(context({ permissions: [], dataGrants: [], menus: [] }), path), true)
+    assert.equal(canRoute(context({ permissions: [], menus: [] }), path), true)
     assert.equal(canRoute(null, path), false)
   }
 })
 
-test('STORE directory scope permits HQ subtree selection and confines SELF creation to current organization', () => {
-  const purpose = { resource: 'store', action: 'create' }
-  for (const scope of ['SELF', 'ORG', 'ORG_SUBTREE', 'TENANT']) {
-    const props = grantContext(purpose, scope)
-    assert.equal(canOrganizationLookup(props, purpose, organization), true)
-    assert.equal(canOrganizationLookup(props, purpose, child), ['ORG_SUBTREE', 'TENANT'].includes(scope))
-    assert.equal(canOrganizationLookup(props, purpose, outside), false)
-  }
+test('STORE directory follows organization ceiling', () => {
+  const purpose = { resource: 'store', action: 'create' }, props = context()
+  assert.equal(canOrganizationLookup(props, purpose, organization), true)
+  assert.equal(canOrganizationLookup(props, purpose, child), true)
+  assert.equal(canOrganizationLookup(props, purpose, outside), false)
 })
 
 test('dates are real civil dates and today changes at Shanghai midnight without local timezone assumptions', () => {

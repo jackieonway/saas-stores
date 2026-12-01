@@ -20,7 +20,7 @@ API 的 `STORES_DATABASE_INIT_MODE` 缺省或为 `seed` 时只核验当前全新
 | --- | --- |
 | `config.rs`、`lib.rs`、`main.rs` | 配置验证、连接池、迁移、进程启动及限时关闭 |
 | `http.rs` | 路由、Bearer、JSON、CORS 和请求标识 |
-| `authorization/` | 平台 HTTP 协议、身份与数据授权校验 |
+| `authorization/` | 平台 HTTP 协议、身份与资源权限校验 |
 | `stores.rs`、`staff.rs`、`reports.rs` | 营业档案、平台成员只读视图、日报和汇总 |
 | `directory.rs` | 受控成员目录用途及搜索 / 分页校验 |
 | `domain.rs` | 金额、日期、UUID、版本、查询与分页规则 |
@@ -75,7 +75,7 @@ PostgreSQL URI 只接受 `sslmode` / `ssl-mode`、根证书 `sslrootcert` / `ssl
 
 平台私有网关须允许准确的 `POST /api/apps/stores/authorize` 和下述私有目录路径，拒绝凭据 query 参数。`PLATFORM_API_ORIGIN` 指向可同时提供这些端口的私有 HTTPS origin，并通过 `PLATFORM_CA_CERT_FILE` 配置信任链；只开放公开应用路径的浏览器网关不能完成此后端协议。
 
-服务端授权外层为 `resource-authorization/1`，USER 从独立 `principal` 读取内部账号、成员与版本，公共 `introspection.sub` 保持不透明。内部 `app_session` 必须使用 `urn:saas:platform:internal-capabilities`，外部 `access_token` 必须匹配 `PLATFORM_IDENTITY_ISSUER`；未设置时拒绝外部来源。内层业务 context 仍为 `1.0`，前端 SDK 上下文为 `2.0`。后端要求身份、租户、当前组织、app code、contextVersion、有效期和对应资源动作一致，并叠加组织硬边界与数据授权。MACHINE 缺少本服务所需 STORE 类型证明与人员审计身份，明确返回 403，不构造用户或员工。
+服务端授权外层为 `resource-authorization/1`，USER 从独立 `principal` 读取内部账号、成员与版本，公共 `introspection.sub` 保持不透明。内部 `app_session` 必须使用 `urn:saas:platform:internal-capabilities`，外部 `access_token` 必须匹配 `PLATFORM_IDENTITY_ISSUER`；未设置时拒绝外部来源。内层业务 context 仍为 `1.0`，前端 SDK 上下文为 `2.0`。后端要求身份、租户、当前组织、app code、contextVersion、有效期和对应资源动作一致，并叠加组织硬边界。MACHINE 缺少本服务所需 STORE 类型证明与人员审计身份，明确返回 403，不构造用户或员工。
 
 外部 scope 映射必须与平台 `platform_resource_bindings` 和身份资源登记使用同一审核配置来源，发生漂移时拒绝请求，不从现有 token 或操作名称自动推断。配置只支持本服务七个操作；重复 JSON 键、未知操作、非字符串或非法单 scope 在启动时拒绝。以下仅演示格式，部署前替换为实际已批准 scope：
 
@@ -85,7 +85,7 @@ PostgreSQL URI 只接受 `sslmode` / `ssl-mode`、根证书 `sslrootcert` / `ssl
 
 省略配置或设置 `{}` 只关闭外部操作，不会扩大内部应用能力。每个值必须匹配 `[a-z][a-z0-9._:-]{0,127}`，是单个 scope，不能填写空格分隔的多个 scope。
 
-营业联系人验证、成员及 STORE 查询使用 Basic 认证的私有 `POST /internal/platform/apps/stores/members[/userId]` 与 `/organizations[/organizationId]`；token、resource、action、组织和分页条件只放在 Form body。可查用途必须先登记为 `memberLookups`／`organizationLookups`，详见 [成员契约](docs/member-contract.md)。回复必须使用 `resource-directory/1` 外层和准确目录类型，外层与内层截止取较早值。每个组织投影仍绑定原授权 contextVersion，窗口最长三秒，所有业务 SQL 与允许的 STORE 集合相交。公开应用与菜单示例在 `manifests/bootstrap.manifest.json`，数据授权示例在 `manifests/grants.manifest.example.json`，平台数据策略示例在 `policy.example.json`。
+营业联系人验证、成员及 STORE 查询使用 Basic 认证的私有 `POST /internal/platform/apps/stores/members[/userId]` 与 `/organizations[/organizationId]`；token、resource、action、组织和分页条件只放在 Form body。可查用途必须先登记为 `memberLookups`／`organizationLookups`，详见 [成员契约](docs/member-contract.md)。回复必须使用 `resource-directory/1` 外层和准确目录类型，外层与内层截止取较早值。每个组织投影仍绑定原授权 contextVersion，窗口最长三秒，所有业务 SQL 与允许的 STORE 集合相交。公开应用与菜单示例在 `manifests/bootstrap.manifest.json`。
 
 ## 数据和运维边界
 

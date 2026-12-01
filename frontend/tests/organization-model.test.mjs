@@ -14,7 +14,7 @@ const childOrganization = { ...platformOrganization, id: child, parentId: organi
 const childStore = { ...store, organizationId: child, name: childOrganization.name, organization: childOrganization }
 const subtreeContext = () => {
   const props = context({ routePath: '/micro/stores/store-create' })
-  return { ...props, dataGrants: props.dataGrants.map(grant => ({ ...grant, scope: 'ORG_SUBTREE', organizationIds: [organization, child] })) }
+  return props
 }
 const tick = async () => { await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)) }
 function client(fetchImpl, props = subtreeContext()) { const value = new StoresClient({ fetchImpl }); value.setContext(props); return value }
@@ -74,7 +74,7 @@ test('directory and single organization proofs must match current authorization 
   })
 })
 
-test('HQ subtree creates the selected STORE while SELF cannot target a child; identity fields never reach writes', async () => {
+test('organization boundary controls selected STORE; identity fields never reach writes', async () => {
   const calls = [], api = client(async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return response(childStore, 201) })
   const body = { organizationId: child, businessStatus: 'OPEN', businessContact: '营业电话', managerUserId: null }
   try {
@@ -87,18 +87,18 @@ test('HQ subtree creates the selected STORE while SELF cannot target a child; id
     assert.throws(() => api.updateStore(storeId, { version: 1, organizationId: child, businessStatus: 'OPEN' }), error => error.code === 'VALIDATION_ERROR')
     assert.equal(calls.length, 1)
   } finally { api.dispose() }
-  const self = client(async () => { throw new Error('must not dispatch') }, grantContext(create, 'SELF'))
+  const self = client(async () => { throw new Error('must not dispatch') }, grantContext(create, 'ORG'))
   try { assert.throws(() => self.createStore(body), error => error.status === 403) }
   finally { self.dispose() }
 })
 
-test('store identity must match its live platform projection and SELF still checks the business owner', async () => {
+test('store identity must match its live platform projection', async () => {
   for (const changed of [{ ...store, name: 'local alias' }, { ...store, organization: { ...platformOrganization, id: child } }]) {
     const api = client(async () => response(changed))
     try { await assert.rejects(api.getStore(storeId), error => error.kind === 'PROTOCOL') } finally { api.dispose() }
   }
-  const api = client(async () => response({ ...store, ownerUserId: outside }), grantContext({ resource: 'store', action: 'read' }, 'SELF'))
-  try { await assert.rejects(api.getStore(storeId), error => error.kind === 'PROTOCOL') } finally { api.dispose() }
+  const api = client(async () => response({ ...store, ownerUserId: outside }), grantContext({ resource: 'store', action: 'read' }, 'ORG'))
+  try { assert.equal((await api.getStore(storeId)).ownerUserId, outside) } finally { api.dispose() }
 })
 
 test('staff is a platform Member page with no local mutation methods or relationship metadata', async () => {
@@ -110,8 +110,8 @@ test('staff is a platform Member page with no local mutation methods or relation
   } finally { api.dispose() }
 })
 
-test('SELF member directory includes other members in the current STORE and rejects child or outside organizations', async () => {
-  const purpose = { resource: 'store-staff', action: 'read' }, props = grantContext(purpose, 'SELF')
+test('member directory uses current organization boundary', async () => {
+  const purpose = { resource: 'store-staff', action: 'read' }, props = grantContext(purpose, 'ORG')
   const api = client(async () => response(page(member)), props)
   try {
     assert.notEqual(member.id, props.user.id)
@@ -189,7 +189,7 @@ test('unknown create reads back the original selected STORE, never HQ, without r
   } finally { controller.dispose() }
 })
 
-test('SELF owned-child edit preserves an unproven business contact until the user explicitly clears it', async () => {
+test('child edit preserves an unproven business contact until explicitly cleared', async () => {
   const writes = [], existing = { ...childStore, managerUserId: memberId, managerDisplayName: '门店联系人' }
   const controller = new StoresController({ fetchImpl: async (_url, init) => {
     if (init.method === 'GET') return response(existing)
@@ -198,7 +198,7 @@ test('SELF owned-child edit preserves an unproven business contact until the use
   } })
   try {
     const props = context({ routePath: '/micro/stores/stores/' + storeId })
-    controller.setContext({ ...props, dataGrants: props.dataGrants.map(grant => ({ ...grant, scope: 'SELF', organizationIds: [organization, child] })) })
+    controller.setContext(props)
     await tick(); const form = controller.form('store-edit')
     controller.patch(form.id, 'businessStatus', 'CLOSED'); await controller.submit(form.id)
     assert.equal(form.sent, null); assert.equal(form.fields.managerUserId, memberId)
@@ -215,14 +215,14 @@ test('organization responses cannot restore revoked context; retired deep links 
   const pending = deferred(), controller = new StoresController({ fetchImpl: () => pending.promise })
   try {
     const props = subtreeContext(); controller.setContext(props)
-    controller.setContext({ ...props, token: 'revoked', permissions: [], dataGrants: [], menus: [], contextEpoch: 2 })
+    controller.setContext({ ...props, token: 'revoked', permissions: [], menus: [], contextEpoch: 2 })
     pending.resolve(response(organizationPage(childOrganization))); await tick()
     assert.equal(controller.state.organizations, null); assert.equal(controller.state.selectedOrganization, null)
   } finally { controller.dispose() }
   let requests = 0, destination
   const legacy = new StoresController({ fetchImpl: async () => { requests++; throw new Error('no data access expected') } })
   try {
-    legacy.setContext(context({ routePath: '/micro/stores/staff-assign', menus: [], permissions: [], dataGrants: [], onNavigate(path) { destination = path } }))
+    legacy.setContext(context({ routePath: '/micro/stores/staff-assign', menus: [], permissions: [], onNavigate(path) { destination = path } }))
     const html = render(legacy)
     assert.match(html, /员工关联与解除操作已迁移/); assert.doesNotMatch(html, /解除关联<\/button>|关联员工<\/button>/)
     legacy.openPlatformOrganizations(); assert.equal(destination, '/system/organizations')
@@ -328,10 +328,10 @@ test('revocation and identity changes cannot replay an old query or restore a la
     for (const [field, value] of Object.entries({ storeId, dateFrom: '2026-10-18', dateTo: '2026-10-18' })) controller.patch(query.id, field, value)
     await controller.submit(query.id)
     const count = requests.length
-    const revoked = { ...props, token: 'revoked', contextEpoch: 2, permissions: [], dataGrants: [], menus: [], signal: new AbortController().signal }
+    const revoked = { ...props, token: 'revoked', contextEpoch: 2, permissions: [], menus: [], signal: new AbortController().signal }
     controller.setContext(revoked); await tick()
     assert.equal(controller.state.reports, null); assert.equal(requests.length, count)
-    controller.setContext({ ...props, token: 'other-user', contextEpoch: 3, user: { ...props.user, id: outside }, dataGrants: props.dataGrants.map(grant => ({ ...grant, subjectUserId: outside })), signal: new AbortController().signal }); await tick()
+    controller.setContext({ ...props, token: 'other-user', contextEpoch: 3, user: { ...props.user, id: outside }, signal: new AbortController().signal }); await tick()
     assert.equal(controller.form('report-query').fields.storeId, ''); assert.equal(controller.form('report-query').lastQueryFields, null)
     assert.equal(requests.length, count)
 
@@ -339,7 +339,7 @@ test('revocation and identity changes cannot replay an old query or restore a la
     const createForm = controller.form('store-create'); controller.selectOrganization(createForm.id, child); controller.patch(createForm.id, 'businessContact', '保留草稿')
     controller.setContext({ ...selectionProps, token: 'pending-renewal', contextEpoch: 2, signal: new AbortController().signal }); await tick()
     const restore = requests.find(row => row.url.includes('/organizations/')); assert.ok(restore)
-    controller.setContext({ ...selectionProps, token: 'scope-narrowed', contextEpoch: 3, organizationScopeIds: [organization], dataGrants: selectionProps.dataGrants.map(grant => ({ ...grant, scope: 'ORG', organizationIds: [organization] })), signal: new AbortController().signal })
+    controller.setContext({ ...selectionProps, token: 'scope-narrowed', contextEpoch: 3, organizationScopeIds: [organization], signal: new AbortController().signal })
     assert.equal(restore.signal.aborted, true); assert.equal(controller.state.selectedOrganization, null)
     pending.resolve(response(childOrganization)); await tick()
     assert.equal(controller.state.selectedOrganization, null); assert.equal(controller.form('store-create').fields.businessContact, '保留草稿')

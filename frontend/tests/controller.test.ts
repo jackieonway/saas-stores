@@ -50,7 +50,7 @@ test('same-identity renewal rotates form IDs, preserves legal inputs, and reject
 test('organization switch hides old drafts and rejects old-form writes before transport', async () => {
   let calls = 0; const controller = fixture(() => { calls++; return response(store, 201) })
   const props = withRoute('/store-create'); controller.setContext(props); const old = await fillStore(controller, '甲组织私有草稿')
-  const next = withRoute('/store-create', { token: 'org-b-bearer', contextEpoch: 2, contextVersion: 'b'.repeat(64), organization: { id: child, name: '乙组织', path: '/' + child }, dataGrants: props.dataGrants.map(grant => ({ ...grant, organizationIds: [child] })) })
+  const next = withRoute('/store-create', { token: 'org-b-bearer', contextEpoch: 2, contextVersion: 'b'.repeat(64), organization: { id: child, name: '乙组织', path: '/' + child }, organizationScopeIds: [child] })
   controller.setContext(next)
   assert.equal(controller.form('store-create')!.fields.businessContact, '')
   controller.patch(old.id, 'businessContact', '污染'); await controller.submit(old.id); assert.equal(calls, 0)
@@ -205,7 +205,7 @@ test('revoked menu/resource context immediately removes rows and disables a prev
   const requests: string[] = [], controller = fixture((url) => { requests.push(url); return response(page(store)) })
   const props = context(); controller.setContext(props); await tick()
   const old = controller.form('store-query')!; assert.equal(controller.state.stores!.records.length, 1)
-  controller.setContext({ ...props, contextEpoch: 2, token: 'revoked-context', permissions: [], dataGrants: [], menus: [], signal: new AbortController().signal })
+  controller.setContext({ ...props, contextEpoch: 2, token: 'revoked-context', permissions: [], menus: [], signal: new AbortController().signal })
   assert.equal(controller.state.stores, null); assert.equal(controller.routeAllowed(), false)
   await controller.submit(old.id); assert.equal(requests.length, 1)
   controller.dispose()

@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     authorization::{
-        organization_query, Action, Authorized, Authorizer, OrganizationSet, Resource, Scope,
+        organization_query, Action, Authorized, Authorizer, OrganizationSet, Resource,
     },
     error::{ApiError, ServiceError},
     Config,
@@ -261,36 +261,7 @@ async fn dispatch(
     // SELF metadata resolution follows existing authorized business rows. The
     // platform collection deliberately lists only the selected organization.
     // Finish this read before any HTTP so no pool connection/lock spans it.
-    let self_targets = if auth.scope() == Scope::SelfOnly {
-        if matches!(
-            endpoint,
-            Endpoint::StoreCreate
-                | Endpoint::ReportCreate(_)
-                | Endpoint::StaffList(_)
-                | Endpoint::Members
-        ) {
-            Some(vec![auth.organization_id()])
-        } else {
-            let table = if resource == Resource::DailyReport {
-                "public.store_daily_reports"
-            } else {
-                "public.stores"
-            };
-            let mut sql = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-                "SELECT DISTINCT organization_id FROM {table} WHERE "
-            ));
-            auth.append_scope(&mut sql);
-            let ids = sql
-                .build_query_scalar::<Uuid>()
-                .fetch_all(&state.pool)
-                .await
-                .map_err(|_| ApiError::database_unavailable())?;
-            auth.assert_fresh()?;
-            Some(ids)
-        }
-    } else {
-        None
-    };
+    let self_targets: Option<Vec<Uuid>> = None;
     let organizations = authorizer
         .store_organizations(&auth, &token, self_targets.as_deref(), &request_id)
         .await?;

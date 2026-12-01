@@ -72,7 +72,7 @@ export function validContext(props: unknown, now = Date.now()): props is Props {
     object(props.user) && validUUID(props.user.id) && object(props.tenant) && validUUID(props.tenant.id) &&
     object(props.organization) && validUUID(props.organization.id) &&
     Array.isArray(props.permissions) && props.permissions.every(item => typeof item === 'string') &&
-    Array.isArray(props.dataGrants) && Array.isArray(props.menus) &&
+    Array.isArray(props.menus) &&
     (props.organizationScopeIds == null || (ids(props.organizationScopeIds) && includes(props.organizationScopeIds, props.organization.id)))
 }
 /** Draft partition only: credentials and authorization signatures never enter this key. */
@@ -84,46 +84,25 @@ function realOperation(operation: Operation): boolean {
     ? ['read', 'create', 'update'].includes(operation.action)
     : operation.resource === 'store-staff' && operation.action === 'read')
 }
-function grantFor(props: Props | null, operation: Operation) {
-  if (!validContext(props) || !realOperation(operation) || !props.permissions.includes(operation.resource + ':' + operation.action)) return null
-  const matching = props.dataGrants.filter(grant => grant?.resource === operation.resource && grant?.action === operation.action)
-  if (matching.length !== 1) return null
-  const grant = matching[0]!
-  if (!validUUID(grant.subjectUserId) || !equal(grant.subjectUserId, props.user.id) ||
-      !validUUID(grant.tenantId) || !equal(grant.tenantId, props.tenant.id) || !ids(grant.organizationIds)) return null
-  const unique = [...new Set(grant.organizationIds.map(id => id.toLowerCase()))]
-  const current = props.organization.id.toLowerCase()
-  if (grant.scope === 'SELF' && (unique.length === 0 || unique.includes(current)) ||
-      grant.scope === 'ORG' && unique.length === 1 && unique[0] === current ||
-      grant.scope === 'ORG_SUBTREE' && unique.includes(current) || grant.scope === 'TENANT' && unique.length === 0) return grant
-  return null
-}
 function withinCeiling(props: Props, organizationId: UUID): boolean {
   return props.organizationScopeIds === null || (props.organizationScopeIds === undefined
     ? equal(organizationId, props.organization.id) : includes(props.organizationScopeIds, organizationId))
 }
 export function can(props: Props | null, operation: Operation, row?: ScopedRow): boolean {
-  const grant = grantFor(props, operation)
-  if (!grant || !props) return false
+  if (!validContext(props) || !realOperation(operation) || !props.permissions.includes(operation.resource + ':' + operation.action)) return false
   if (!row) return true
-  if (!validUUID(row.tenantId) || !validUUID(row.organizationId) || !validUUID(row.ownerUserId) ||
-      !equal(row.tenantId, props.tenant.id) || !withinCeiling(props, row.organizationId)) return false
-  if (grant.scope === 'SELF') return equal(row.ownerUserId, props.user.id) &&
-    (grant.organizationIds.length === 0 || includes(grant.organizationIds, row.organizationId))
-  if (grant.scope === 'ORG') return equal(row.organizationId, props.organization.id)
-  if (grant.scope === 'ORG_SUBTREE') return includes(grant.organizationIds, row.organizationId)
-  return grant.scope === 'TENANT'
+  return validUUID(row.tenantId) && validUUID(row.organizationId) && validUUID(row.ownerUserId) &&
+    equal(row.tenantId, props.tenant.id) && withinCeiling(props, row.organizationId)
 }
+
 export function canMemberLookup(props: Props | null, purpose: MemberPurpose, organizationId: UUID): boolean {
   if (!purpose || purpose.resource !== 'store' || !['create', 'update'].includes(purpose.action)) return false
   return canOrganizationLookup(props, purpose, organizationId)
 }
 /** Organization metadata is bounded independently of any local business-row owner. */
 export function canOrganizationLookup(props: Props | null, purpose: Operation, organizationId: UUID): boolean {
-  const grant = grantFor(props, purpose)
-  if (!grant || !props || !validUUID(organizationId) || !withinCeiling(props, organizationId)) return false
-  if (grant.scope === 'SELF' || grant.scope === 'ORG') return equal(organizationId, props.organization.id)
-  return grant.scope === 'TENANT' || includes(grant.organizationIds, organizationId)
+  return validContext(props) && realOperation(purpose) && props.permissions.includes(purpose.resource + ':' + purpose.action) &&
+    validUUID(organizationId) && withinCeiling(props, organizationId)
 }
 
 export type StoresRoute =

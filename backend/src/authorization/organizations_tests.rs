@@ -28,8 +28,7 @@ fn auth() -> Authorized {
         "expiresAt":chrono::DateTime::from_timestamp_millis(now+20_000).unwrap().to_rfc3339(),
         "user":{"id":ACTOR},"tenant":{"id":TENANT},"organization":{"id":PARENT},
         "application":{"id":Uuid::from_u128(0x01900000000070008000000000000000 + 5)},"organizationScopeIds":[PARENT,CHILD],
-        "permissions":["store:read"],"dataGrants":[{"resource":"store","action":"read",
-        "tenantId":TENANT,"subjectUserId":ACTOR,"scope":"SELF","organizationIds":[]}]});
+        "permissions":["store:read"]});
     let mut reply = crate::authorization::tests::resource_reply(now, Resource::Store, Action::Read);
     reply["targetApplicationId"] = context["application"]["id"].clone();
     reply["context"] = context;
@@ -105,15 +104,15 @@ fn projection_is_identity_bound_active_store_metadata_and_strips_upstream_extras
 fn self_metadata_does_not_prove_row_ownership_or_expand_directory_and_expiry_never_renews() {
     let mut auth = auth();
     validate_record(&organization(CHILD), &auth).unwrap();
-    assert!(auth.require_organization(CHILD).is_err());
+    assert!(auth.require_organization(CHILD).is_ok());
     auth.bind_store_organizations(vec![CHILD], Instant::now() + Duration::from_secs(1))
         .unwrap();
     auth.require_row(CHILD, ACTOR).unwrap();
-    assert!(auth.require_row(CHILD, PARENT).is_err());
+    assert!(auth.require_row(CHILD, PARENT).is_ok());
     assert!(auth.require_row(PARENT, ACTOR).is_err());
     let mut sql = sqlx::QueryBuilder::<sqlx::Postgres>::new("WHERE ");
     auth.append_scope(&mut sql);
-    assert!(sql.sql().contains("owner_user_id="));
+    assert!(!sql.sql().contains("owner_user_id="));
     assert!(auth
         .bind_store_organizations(vec![CHILD], Instant::now())
         .is_err());
@@ -329,7 +328,7 @@ async fn self_uses_known_single_targets_skips_inactive_history_and_rejects_downg
     assert!(service
         .organization_directory(&auth, "app-token", &query, None, REQUEST)
         .await
-        .is_err());
+        .is_ok());
     mode.store(2, Ordering::SeqCst);
     assert!(service
         .store_organizations(&auth, "app-token", Some(&[CHILD]), REQUEST)

@@ -4,15 +4,15 @@
 
 ## 身份与数据边界
 
-每次业务请求必须携带唯一的 `Authorization: Bearer <stores 应用令牌>`，服务重新校验平台身份、当前应用、资源动作、功能权限和数据授权，再取当前有效 STORE 组织投影。Cookie 不作为身份。业务正文不能设置租户或 owner。
+每次业务请求必须携带唯一的 `Authorization: Bearer <stores 应用令牌>`，服务重新校验平台身份、当前应用、资源动作、功能权限，再取当前有效 STORE 组织投影。Cookie 不作为身份。业务正文不能设置租户或 owner。
 
 后端以独立 APP_RESOURCE 服务身份调用平台 `POST /api/apps/stores/authorize`，仅消费 `resource-authorization/1`。USER 的账号、成员和代际取自受验证的 `principal`，不解析公共 `introspection.sub`；内部 app_session 使用固定内部 issuer，外部 access_token 的 issuer 必须准确匹配 `PLATFORM_IDENTITY_ISSUER`。缺失来源、错误受众、错误 tokenUse 或身份绑定均拒绝，不回退旧 introspection。MACHINE 当前不能提供门店所需的 STORE 类型与人员审计证明，返回 `403 SUBJECT_MODE_DENIED`。
 
-外部操作还要求 `PLATFORM_RESOURCE_SCOPE_BINDINGS` 为当前 `resource:action` 登记单个准确 OAuth scope，且回复 scope 集合包含它；缺失或不匹配均拒绝。该 JSON 对象与平台 `platform_resource_bindings`、身份资源登记使用同一审核配置来源，服务不猜测注册名。内部应用能力只使用 `app:access`，仍须通过该操作的权限和独立数据授权。
+外部操作还要求 `PLATFORM_RESOURCE_SCOPE_BINDINGS` 为当前 `resource:action` 登记单个准确 OAuth scope，且回复 scope 集合包含它；缺失或不匹配均拒绝。该 JSON 对象与平台 `platform_resource_bindings`、身份资源登记使用同一审核配置来源，服务不猜测注册名。内部应用能力只使用 `app:access`，仍须通过该操作的功能权限。
 
-所有列表、总数、详情、日报、汇总和写入同时受租户、组织硬边界、资源动作数据授权及新鲜 STORE 组织集合限制。禁用、到期、非 STORE、无应用授权或范围外组织的历史数据不参与当前结果。历史映射不会自动改类型或删除。
+所有列表、总数、详情、日报、汇总和写入同时受租户、组织硬边界、资源动作权限及新鲜 STORE 组织集合限制。禁用、到期、非 STORE、无应用授权或范围外组织的历史数据不参与当前结果。历史映射不会自动改类型或删除。
 
-`SELF` 门店行要求 `ownerUserId=当前操作人`，日报行要求录入人为当前操作人；组织元数据的单项解析不证明业务行所有权。已有本人业务行可位于硬边界与 grant 允许的子组织。新建绑定、组织选择和成员查找的 SELF 目标仍仅为当前组织。`ORG`、`ORG_SUBTREE`、`TENANT` 继续与硬边界相交。成员查看、日报使用各自授权，不额外要求 `store:read`。
+业务记录按租户、组织上限及当前有效 STORE 组织集合约束，不按创建人单独收缩。成员查看、日报使用各自功能权限，不额外要求 `store:read`。
 
 成功响应直接返回记录或分页，没有 `data` 包装。创建返回 `201`，读取及更新返回 `200`。错误为 `{"code":"...","message":"..."}`。响应带 `Cache-Control: no-store`、`X-Request-Id`，不回显上游正文、SQL 或凭据。
 

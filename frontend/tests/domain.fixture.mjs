@@ -24,7 +24,6 @@ export function context(overrides = {}) {
     organization: { id: organization, name: '组织甲', path: '/' + organization },
     organizationScopeIds: [organization, child], roles: [], theme: 'light',
     permissions: operations.map(item => item.resource + ':' + item.action),
-    dataGrants: operations.map(item => ({ ...item, scope: 'ORG', subjectUserId: user, tenantId: tenant, organizationIds: [organization] })),
     menus: menuDefinitions.map(([path, permission], index) => ({ id: id(100 + index), parentId: null,
       type: 'MENU', title: path, path, icon: null, sortOrder: index, visible: true, permission })),
     signal: new AbortController().signal, onNavigate() {}, onNotify() {}, ...overrides,
@@ -32,10 +31,7 @@ export function context(overrides = {}) {
 }
 export function grantContext(operation, scope = 'ORG', overrides = {}) {
   const props = context(overrides)
-  return { ...props, permissions: [operation.resource + ':' + operation.action], dataGrants: [{
-    ...operation, scope, subjectUserId: props.user.id, tenantId: props.tenant.id,
-    organizationIds: scope === 'TENANT' || scope === 'SELF' ? [] : scope === 'ORG_SUBTREE' ? [organization, child] : [organization],
-  }] }
+  return { ...props, permissions: [operation.resource + ':' + operation.action], organizationScopeIds: scope === 'TENANT' ? null : scope === 'ORG' ? [organization] : [organization, child] }
 }
 export const baseRow = { tenantId: tenant, organizationId: organization, ownerUserId: user,
   version: 1, createdAt: '2026-10-18T01:00:00.000Z', updatedAt: '2026-10-18T01:00:00.000Z' }

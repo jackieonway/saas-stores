@@ -18,7 +18,7 @@
 | 生命周期、前端业务和构建 | [前端说明](frontend/README.md) |
 | API 配置、数据库和平台协议 | [后端说明](backend/README.md) |
 | 组织、营业资料、成员、日报和汇总接口 | [API 契约](backend/API.md) |
-| 平台组织 / 成员权威、SELF 和事务时效 | [组织与成员契约](backend/docs/member-contract.md) |
+| 平台组织 / 成员权威、组织边界和事务时效 | [组织与成员契约](backend/docs/member-contract.md) |
 | 镜像、HTTPS 网关、迁移和版本升级 | [部署指南](backend/docs/deployment.md) |
 | 本机独立网关与不可变静态版本 | [本机网关](frontend/deploy/local/README.md) |
 | 当前变更与已有发布历史 | [发布记录](RELEASE.md) |
@@ -31,11 +31,11 @@
 | frontend/deploy | 构建、静态发布、门禁与本机网关 |
 | backend/src | HTTP、授权、实时组织 / 成员投影、营业业务和指标 |
 | backend/migrations | SQLx 迁移、历史结构及 v2 校验 |
-| backend/manifests | 当前应用、九个菜单、七个业务权限与授权模板 |
+| backend/manifests | 当前应用、菜单及业务权限 |
 | .github | 本仓库检查与镜像构建 |
 | artifacts | 公开辅助材料及不可变历史发布 |
 
-平台策略样例在 backend/policy.example.json。它包含七个 capability、七个 STORE organizationLookups 和三个 memberLookups；文件修改不会自动改变平台数据库，正式登记必须经平台 API 或管理界面完成。
+平台需登记门店应用的资源动作及目录用途，并向成员授予对应功能权限；修改仓库文件不会自动改变平台数据库。
 
 ## 构建与发布
 
