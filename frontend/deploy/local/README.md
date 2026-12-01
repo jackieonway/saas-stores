@@ -82,4 +82,4 @@ wsl --exec docker stop codex-stores-gateway-local
 wsl --exec docker start -a codex-stores-gateway-local
 ```
 
-配置变更先在目标容器执行 nginx -t，再 reload；镜像、挂载或容器环境变化需要重新创建实例。本目录仅用于回环 HTTP。生产按[部署指南](../../../backend/docs/deployment.md)配置 HTTPS、受控网络和不可变版本存储。
+配置变更先在目标容器执行 nginx -t，再 reload；镜像、挂载或容器环境变化需要重新创建实例。本目录仅用于回环 HTTP。生产按[部署指南](../../../backend/docs/development.md#门店发布与运维)配置 HTTPS、受控网络和不可变版本存储。

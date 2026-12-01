@@ -1,10 +1,12 @@
 # 门店 API 服务
 
+> 工作区当前按全新安装维护，仅使用空库和现行 `0001` 基线。下文 `--import` 与 `imported` 仅记录源码中保留的导入接口，不属于当前工作区安装流程，也不构成旧 UUID 搬迁授权。
+
 `stores-api` 使用 Rust `1.97.0`、Axum、SQLx 和 PostgreSQL，默认监听 `0.0.0.0:3031`，业务前缀 `/stores-api`。服务拥有自己的数据库与账号，全新安装先由独立 `stores-migrate` 在空库建立当前 `0001` 基线，再交接给受限 LOGIN 运行账号；正常 API 启动只核验现有迁移历史与结构，不执行 DDL，缺少或不匹配的基线拒绝启动。平台身份、有效 STORE 组织投影和直接成员通过 HTTP 获取。平台维护组织身份及成员，服务只维护营业资料、营业联系人和日报。
 
 ## 启动和源码
 
-程序只读取启动环境，不自动加载 `.env` 或 `config.example`。完整示例见 [开发指南](docs/development.md)，生产运行见 [部署指南](docs/deployment.md)。注入配置后，在本目录执行 `cargo run --locked`；本目录也是 `docker build` 的后端上下文。
+程序只读取启动环境，不自动加载 `.env` 或 `config.example`。完整示例见 [开发指南](docs/development.md)，生产运行见 [部署指南](docs/development.md#门店发布与运维)。注入配置后，在本目录执行 `cargo run --locked`；本目录也是 `docker build` 的后端上下文。
 
 独立迁移命令为 `cargo run --locked --bin stores-migrate`，导入前初始化可使用 `cargo run --locked --bin stores-migrate -- --import`。两种方式都只读取 `STORES_DATABASE_URL`，连接已创建的数据库、执行并核验当前全新基线，然后关闭连接退出；不启动 HTTP，不要求平台或 CORS 配置，不创建数据库或角色，`--import` 不导入数据。门店没有 seed，`--seed` 会被拒绝；`--seed --import` 明确互斥，未知或重复参数也会在连接前失败。
 
@@ -85,7 +87,7 @@ PostgreSQL URI 只接受 `sslmode` / `ssl-mode`、根证书 `sslrootcert` / `ssl
 
 省略配置或设置 `{}` 只关闭外部操作，不会扩大内部应用能力。每个值必须匹配 `[a-z][a-z0-9._:-]{0,127}`，是单个 scope，不能填写空格分隔的多个 scope。
 
-营业联系人验证、成员及 STORE 查询使用 Basic 认证的私有 `POST /internal/platform/apps/stores/members[/userId]` 与 `/organizations[/organizationId]`；token、resource、action、组织和分页条件只放在 Form body。可查用途必须先登记为 `memberLookups`／`organizationLookups`，详见 [成员契约](docs/member-contract.md)。回复必须使用 `resource-directory/1` 外层和准确目录类型，外层与内层截止取较早值。每个组织投影仍绑定原授权 contextVersion，窗口最长三秒，所有业务 SQL 与允许的 STORE 集合相交。公开应用与菜单示例在 `manifests/bootstrap.manifest.json`。
+营业联系人验证、成员及 STORE 查询使用 Basic 认证的私有 `POST /internal/platform/apps/stores/members[/userId]` 与 `/organizations[/organizationId]`；token、resource、action、组织和分页条件只放在 Form body。可查用途必须先登记为 `memberLookups`／`organizationLookups`，详见 [成员契约](API.md#平台-store-组织与成员契约)。回复必须使用 `resource-directory/1` 外层和准确目录类型，外层与内层截止取较早值。每个组织投影仍绑定原授权 contextVersion，窗口最长三秒，所有业务 SQL 与允许的 STORE 集合相交。公开应用与菜单示例在 `manifests/bootstrap.manifest.json`。
 
 ## 数据和运维边界
 

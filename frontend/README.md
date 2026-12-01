@@ -88,6 +88,6 @@ npm run preview
 
 发布整个 `dist/`：HTML、单一 `assets/micro-app.umd.js`、CSS、许可证、`asset-manifest.json` 和 `build-info.json`。React / ReactDOM 随 UMD 打包，宿主无需共享框架；输出没有原生 ESM 入口或动态 chunk。`build-info.json` 记录 `runtime=qiankun`、版本、SDK、契约、工具版本及输入摘要。
 
-每次发布使用新版本 URL；HTML 重新校验，版本资源可以长期缓存，缺失资源必须返回真实 `404`。当前源码构建不会改写 `artifacts` 内的历史 iframe 发布。新发布、平台登记和回退规则见 [部署指南](../backend/docs/deployment.md)，本机演练见 [独立网关](deploy/local/README.md)。写入冲突和结果未知的处理见 [API 契约](../backend/API.md)。
+每次发布使用新版本 URL；HTML 重新校验，版本资源可以长期缓存，缺失资源必须返回真实 `404`。当前源码构建不会改写 `artifacts` 内的历史 iframe 发布。新发布、平台登记和回退规则见 [部署指南](../backend/docs/development.md#门店发布与运维)，本机演练见 [独立网关](deploy/local/README.md)。写入冲突和结果未知的处理见 [API 契约](../backend/API.md)。
 
 `verify:release` 需要目录和显式版本，检查运行时 / SDK / 契约、HTML 与清单中的相对资源，以及实际 UMD 的四个生命周期导出。HTML 使用固定版本的 parse5 解析大小写、引号和实体，拒绝所有 ESM type 形式；实际 UMD 必须携带只读冻结的 `bootstrap.sdkContract`，接受 SDK `3.0.0` 并拒绝旧版本及未知版本。元数据写着 SDK 3 的无 SDK 空壳也不能通过。门禁验证兼容性，不提供签名或供应链真实性证明。本机 `release:local` 使用同一构建器生成并验证未激活候选，拒绝覆盖已有版本；CI 保存通过该门禁的完整静态产物。
